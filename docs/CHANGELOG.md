@@ -6,6 +6,11 @@
 >
 > Older entries keep the mode names used at the time: **A · Director** is now **A · Model Engine**, and **B · Autopilot** is now **B · Code Engine**.
 
+## 2026-12-21 — Gemini narration returned as WAV
+
+- `gemini-media.mjs speech` now also saves narration that Gemini returns as a finished WAV file (`audio/wav`), as `gemini-3.8-flash-tts` does. It used to discard that audio after the request had already been made.
+- An `--output` that does not end in `.wav` is now refused before the request is sent, not after.
+
 ## 2026-12-20 — Arabic README and thumbnail gallery
 
 - Added `docs/i18n/README.ar-EG.md`, an Arabic (Modern Standard Arabic) translation of the README, and an Arabic `browse-ar-EG.svg` gallery button. The language navigation in all 10 READMEs now includes Arabic, the catalog table in `references/getting-started.md` routes `ar` to it, and the README checks (`verify-localized-readmes.py`, `verify-thumbnail-kit.py`, `verify-first-use-guidance.py`) cover the new locale.

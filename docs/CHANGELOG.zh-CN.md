@@ -2,6 +2,11 @@
 
 [🇺🇸 English](CHANGELOG.md) · [🇨🇳 简体中文](CHANGELOG.zh-CN.md)
 
+## 2026-12-21 — 支持 Gemini 以 WAV 返回的旁白
+
+- `gemini-media.mjs speech` 现在也能保存 Gemini 直接以完整 WAV 文件（`audio/wav`）返回的旁白，例如 `gemini-3.8-flash-tts`。此前请求已经发出，音频却会被丢弃。
+- `--output` 不以 `.wav` 结尾时，现在会在发送请求之前报错，而不是之后。
+
 ## 2026-12-20 — 阿拉伯语 README 和缩略图模板库
 
 - 新增阿拉伯语（现代标准阿拉伯语）README `docs/i18n/README.ar-EG.md` 与阿拉伯语模板库按钮 `browse-ar-EG.svg`。10 份 README 的语言导航均已加入阿拉伯语，`references/getting-started.md` 的目录表将 `ar` 指向该版本，README 检查（`verify-localized-readmes.py`、`verify-thumbnail-kit.py`、`verify-first-use-guidance.py`）也覆盖新语言。

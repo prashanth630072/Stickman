@@ -328,3 +328,34 @@ test('media adapter sends only exact narration and the selected named voice', t 
   assert.equal(r.status, 1); assert.match(r.stderr, /Provider HTTP 418/);
   assert.ok(!fs.existsSync(path.join(dir, 'narration.wav')));
 });
+test('media adapter saves speech returned as raw PCM or as a finished WAV file, and refuses anything else', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stickman-speech-format-test-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const file = path.join(dir, 'narration.txt'), adapter = path.join(ROOT, 'scripts/gemini-media.mjs');
+  fs.writeFileSync(file, 'One line.');
+  const speak = (name, mimeType, bytes) => {
+    const output = path.join(dir, name);
+    const runner = `
+      process.argv = ${JSON.stringify([process.execPath, adapter, 'speech', '--text', file, '--output', output, '--model', 'offline-tts', '--voice', 'Bodi', '--allow-network'])};
+      globalThis.fetch = async () => {
+        console.error('request sent');
+        return {ok: true, json: async () => ({candidates: [{content: {parts: [{inlineData: {mimeType: ${JSON.stringify(mimeType)}, data: ${JSON.stringify(bytes.toString('base64'))}}}]}}]})};
+      };
+      await import(${JSON.stringify(pathToFileURL(adapter).href)});
+    `;
+    const r = spawnSync(process.execPath, ['--input-type=module', '--eval', runner], {encoding: 'utf8', env: {...process.env, GEMINI_API_KEY: 'offline-test-only-not-a-real-key'}, timeout: 10000});
+    return {...r, saved: fs.existsSync(output) ? fs.readFileSync(output) : null, receipt: fs.existsSync(`${output}.request.json`) ? JSON.parse(fs.readFileSync(`${output}.request.json`, 'utf8')) : null};
+  };
+  const pcm = Buffer.from([1, 0, 2, 0, 3, 0, 4, 0]);
+  const fromPcm = speak('pcm.wav', 'audio/L16;codec=pcm;rate=16000', pcm);
+  assert.equal(fromPcm.status, 0, fromPcm.stderr); assert.equal(fromPcm.receipt.status, 'complete');
+  assert.equal(fromPcm.saved.toString('latin1', 0, 4), 'RIFF'); assert.equal(fromPcm.saved.readUInt32LE(24), 16000); assert.deepEqual(fromPcm.saved.subarray(44), pcm);
+  for (const [name, mimeType] of [['wav.wav', 'audio/wav'], ['x-wav.wav', 'audio/x-wav']]) {
+    const r = speak(name, mimeType, fromPcm.saved);
+    assert.equal(r.status, 0, r.stderr); assert.equal(r.receipt.status, 'complete'); assert.deepEqual(r.saved, fromPcm.saved, 'a finished WAV file must not get a second header');
+  }
+  const mp3 = speak('mp3.wav', 'audio/mpeg', Buffer.from('ID3 not a wav file'));
+  assert.equal(mp3.status, 1); assert.match(mp3.stderr, /received audio\/mpeg/); assert.equal(mp3.saved, null); assert.equal(mp3.receipt.status, 'failed_or_unknown');
+  const wrongName = speak('narration.mp3', 'audio/wav', fromPcm.saved);
+  assert.equal(wrongName.status, 1); assert.match(wrongName.stderr, /must end in \.wav/); assert.doesNotMatch(wrongName.stderr, /request sent/); assert.equal(wrongName.receipt, null);
+});

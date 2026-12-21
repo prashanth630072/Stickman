@@ -9,6 +9,7 @@ const required = flag => { if (!args.includes(flag) || !value(flag) || value(fla
 function wav(pcm, rate) {
   const h = Buffer.alloc(44); h.write('RIFF'); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40); return Buffer.concat([h, pcm]);
 }
+const isWav = bytes => bytes.toString('latin1', 0, 4) === 'RIFF' && bytes.toString('latin1', 8, 12) === 'WAVE';
 async function main() {
   if (!['speech', 'image'].includes(kind)) throw new Error('Use speech or image');
   if (kind === 'speech' && args.includes('--direction')) throw new Error('Autopilot uses the selected named voice without extra voice/style instructions; remove --direction');
@@ -16,6 +17,7 @@ async function main() {
   const key = process.env.GEMINI_API_KEY; if (!key) throw new Error('Set GEMINI_API_KEY in the environment; do not paste it in chat');
   const model = required('--model'); if (!/^[a-zA-Z0-9._-]+$/.test(model)) throw new Error('Invalid model ID');
   const output = path.resolve(required('--output')), receipt = `${output}.request.json`;
+  if (kind === 'speech' && !/\.wav$/i.test(output)) throw new Error('Speech --output must end in .wav');
   if (fs.existsSync(output) || fs.existsSync(receipt)) throw new Error('Output or prior request receipt exists; inspect it before any retry');
   const input = fs.readFileSync(required(kind === 'speech' ? '--text' : '--prompt'), 'utf8');
   const parts = [], refs = [];
@@ -46,8 +48,9 @@ async function main() {
     if (!payload?.data) throw new Error('No native media payload returned; inspect request receipt/provider history');
     let bytes = Buffer.from(payload.data, 'base64');
     if (kind === 'speech') {
-      if (!/\.wav$/i.test(output) || !/^audio\/(?:L16|pcm)/i.test(payload.mimeType)) throw new Error('Expected PCM audio and .wav destination');
-      const rate = Number(payload.mimeType.match(/rate=(\d+)/)?.[1] || 24000); bytes = wav(bytes, rate);
+      // Gemini TTS models return either raw PCM, which needs a header, or a finished WAV file, which is saved as is.
+      if (/^audio\/(?:L16|pcm)/i.test(payload.mimeType)) bytes = wav(bytes, Number(payload.mimeType.match(/rate=(\d+)/)?.[1] || 24000));
+      else if (!isWav(bytes)) throw new Error(`Expected PCM or WAV audio, received ${payload.mimeType}`);
     } else if (!(payload.mimeType === 'image/png' && /\.png$/i.test(output) || payload.mimeType === 'image/jpeg' && /\.jpe?g$/i.test(output))) throw new Error(`Output extension must match native ${payload.mimeType}`);
     fs.writeFileSync(output, bytes, {flag: 'wx'}); Object.assign(record, {status: 'complete', output, sha256: crypto.createHash('sha256').update(bytes).digest('hex')});
   } catch (e) { record.status = 'failed_or_unknown'; record.error = e.message; throw e; }
